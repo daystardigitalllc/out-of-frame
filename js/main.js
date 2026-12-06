@@ -108,8 +108,18 @@
     if (bad) { status.textContent = 'Please add your name and a valid email.'; return; }
     var data = new FormData(form);
     if (data.get('_gotcha')) return;
+    status.textContent = 'Sending...';
+    // DayStar form handler first (sent with Amazon SES); Web3Forms, then the email app, are the backups.
+    fetch('https://daystardigital.co/wp-json/dsat/v1/form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ site: 'out-of-frame', form: 'Inquiry form', page: location.pathname,
+      data: { name: data.get('name'), email: data.get('email'), phone: data.get('phone'), event_date: data.get('date'), interested_in: data.get('service'), venue: data.get('venue'), message: data.get('message') } }) })
+      .then(function (r) { return r.json().then(function (j) { return r.ok && j.ok && (j.status === 'sent' || j.status === 'queued'); }, function () { return false; }); })
+      .catch(function () { return false; })
+      .then(function (done) {
+        if (done) { form.reset(); status.textContent = 'Thank you. We received your inquiry and will be in touch very soon.'; return; }
+        sendBackup();
+      });
+    function sendBackup() {
     if (C.web3formsKey) {
-      status.textContent = 'Sending...';
       var payload = { access_key: C.web3formsKey, subject: 'Website inquiry from ' + data.get('name'), from_name: 'Out of Frame website',
         name: data.get('name'), email: data.get('email'), phone: data.get('phone'), event_date: data.get('date'),
         interested_in: data.get('service'), venue: data.get('venue'), message: data.get('message'), botcheck: '' };
@@ -122,6 +132,7 @@
         'Event date: ' + data.get('date'), 'Interested in: ' + data.get('service'), 'Venue: ' + data.get('venue'), '', data.get('message')].join('\n');
       location.href = 'mailto:' + C.email + '?subject=' + encodeURIComponent('Inquiry from ' + data.get('name')) + '&body=' + encodeURIComponent(body);
       status.textContent = 'Opening your email app… or call ' + C.phone + '.';
+    }
     }
   });
 })();
