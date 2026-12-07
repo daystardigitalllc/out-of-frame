@@ -107,32 +107,24 @@
     });
     if (bad) { status.textContent = 'Please add your name and a valid email.'; return; }
     var data = new FormData(form);
-    if (data.get('_gotcha')) return;
+    if (data.get('website')) return;
     status.textContent = 'Sending...';
-    // DayStar form handler first (sent with Amazon SES); Web3Forms, then the email app, are the backups.
-    fetch('https://daystardigital.co/wp-json/dsat/v1/form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ site: 'out-of-frame', form: 'Inquiry form', page: location.pathname,
-      data: { name: data.get('name'), email: data.get('email'), phone: data.get('phone'), event_date: data.get('date'), interested_in: data.get('service'), venue: data.get('venue'), message: data.get('message') } }) })
-      .then(function (r) { return r.json().then(function (j) { return r.ok && j.ok && (j.status === 'sent' || j.status === 'queued'); }, function () { return false; }); })
-      .catch(function () { return false; })
-      .then(function (done) {
-        if (done) { form.reset(); status.textContent = 'Thank you. We received your inquiry and will be in touch very soon.'; return; }
-        sendBackup();
+    var fields = { name: data.get('name'), email: data.get('email'), phone: data.get('phone'), event_date: data.get('date'),
+      interested_in: data.get('service'), venue: data.get('venue'), message: data.get('message') };
+    var done = function () { form.reset(); status.textContent = 'Thank you. We received your inquiry and will be in touch very soon.'; };
+    var failed = function () { status.textContent = 'Something went wrong. Please call ' + C.phone + ' or email ' + C.email + '.'; };
+    // This site's /api/contact first (DayStar mail service, Amazon SES); the older DayStar handler is the backup.
+    fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(Object.assign({ website: '' }, fields)) })
+      .then(function (r) { return r.json().then(function (j) { return { status: r.status, ok: r.ok && j.ok === true, error: j.error }; }, function () { return { status: r.status, ok: false }; }); },
+            function () { return { status: 0, ok: false }; })
+      .then(function (res) {
+        if (res.ok) return done();
+        if (res.status === 400) { status.textContent = res.error || 'Please check the form and try again.'; return; }
+        return fetch('https://daystardigital.co/wp-json/dsat/v1/form', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ site: 'out-of-frame', form: 'Inquiry form', page: location.pathname, data: fields }) })
+          .then(function (r) { return r.json().then(function (j) { return r.ok && j.ok && (j.status === 'sent' || j.status === 'queued'); }, function () { return false; }); })
+          .catch(function () { return false; })
+          .then(function (ok) { if (ok) done(); else failed(); });
       });
-    function sendBackup() {
-    if (C.web3formsKey) {
-      var payload = { access_key: C.web3formsKey, subject: 'Website inquiry from ' + data.get('name'), from_name: 'Out of Frame website',
-        name: data.get('name'), email: data.get('email'), phone: data.get('phone'), event_date: data.get('date'),
-        interested_in: data.get('service'), venue: data.get('venue'), message: data.get('message'), botcheck: '' };
-      fetch('https://api.web3forms.com/submit', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(payload) })
-        .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.success) throw 0; }); })
-        .then(function () { form.reset(); status.textContent = 'Thank you. We received your inquiry and will be in touch very soon.'; })
-        .catch(function () { status.textContent = 'Something went wrong. Please call ' + C.phone + ' or email ' + C.email + '.'; });
-    } else {
-      var body = ['Name: ' + data.get('name'), 'Email: ' + data.get('email'), 'Phone: ' + data.get('phone'),
-        'Event date: ' + data.get('date'), 'Interested in: ' + data.get('service'), 'Venue: ' + data.get('venue'), '', data.get('message')].join('\n');
-      location.href = 'mailto:' + C.email + '?subject=' + encodeURIComponent('Inquiry from ' + data.get('name')) + '&body=' + encodeURIComponent(body);
-      status.textContent = 'Opening your email app… or call ' + C.phone + '.';
-    }
-    }
   });
 })();
